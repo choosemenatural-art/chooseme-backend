@@ -39,7 +39,6 @@ const variantSchema = new mongoose_1.Schema({
     volume: { type: String, required: true },
     price: { type: Number, required: true },
     oldPrice: { type: Number },
-    stock: { type: Number, default: 0 },
 });
 const productSchema = new mongoose_1.Schema({
     name: { type: String, required: true, trim: true },
@@ -52,6 +51,7 @@ const productSchema = new mongoose_1.Schema({
     keyFeatures: { type: String },
     images: [{ type: String }],
     status: { type: String, default: 'In Stock' },
+    showOnLandingPage: { type: Boolean, default: false },
 }, { timestamps: true });
 exports.Product = mongoose_1.default.model('Product', productSchema);
 //# sourceMappingURL=Product.js.map
