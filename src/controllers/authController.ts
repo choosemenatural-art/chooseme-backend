@@ -77,6 +77,7 @@ export const createTestAdmin = asyncHandler(async (req: Request, res: Response) 
 });
 
 import { sendEmail } from '../utils/sendEmail';
+import { otpEmail } from '../emails';
 
 export const registerCustomer = asyncHandler(async (req: Request, res: Response) => {
   const { name, email, password, phone, addresses } = req.body;
@@ -121,11 +122,12 @@ export const registerCustomer = asyncHandler(async (req: Request, res: Response)
   }
 
   // Send OTP email
-  const message = `Your email verification code is: ${otp}\n\nIt expires in 10 minutes.`;
+  const otpMail = otpEmail({ otp, expiresInMinutes: 10, variant: 'initial' });
   await sendEmail({
     email: user.email,
-    subject: 'Chooseme - Verify your email',
-    message
+    subject: otpMail.subject,
+    message: otpMail.text,
+    html: otpMail.html
   });
 
   successResponse(res, 201, 'OTP sent to your email. Please verify to complete registration.', {
@@ -209,11 +211,12 @@ export const resendOtp = asyncHandler(async (req: Request, res: Response) => {
   await user.save();
 
   // Send OTP email
-  const message = `Your new email verification code is: ${otp}\n\nIt expires in 10 minutes.`;
+  const otpMail = otpEmail({ otp, expiresInMinutes: 10, variant: 'resend' });
   await sendEmail({
     email: user.email,
-    subject: 'Chooseme Luxury - Verify your email',
-    message
+    subject: otpMail.subject,
+    message: otpMail.text,
+    html: otpMail.html
   });
 
   successResponse(res, 200, 'A new OTP has been sent to your email', null);

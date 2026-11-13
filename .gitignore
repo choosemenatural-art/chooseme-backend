@@ -1,2 +1,6 @@
+# Environment files (never commit secrets). Only .env.example is tracked.
 .env
+.env.*
+!.env.example
+
 node_modules

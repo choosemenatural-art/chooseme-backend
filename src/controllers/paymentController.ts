@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import Order from '../models/Order';
 import { Product } from '../models/Product';
 import { sendEmail } from '../utils/sendEmail';
+import { orderConfirmationEmail, orderStatusEmail, frontendLink } from '../emails';
 import dotenv from 'dotenv';
 import jwt from 'jsonwebtoken';
 dotenv.config();
@@ -105,93 +106,18 @@ export const verifyPayment = async (req: Request, res: Response) => {
 
       // Send Order Confirmation Email
       try {
-        console.log('--- Order Confirmation Email Debug ---');
-        console.log('Is req.user present?', !!req.user);
-        console.log('What is req.user.email?', req.user?.email);
-
         if (req.user && req.user.email) {
-          console.log('Preparing to send order confirmation email to:', req.user.email);
+          // NOTE: auto-login token in email links is removed in Phase 3 (security fixes).
           const autoLoginToken = jwt.sign({ id: req.user._id, role: (req.user as any).role || 'customer' }, process.env.JWT_SECRET || 'secret', { expiresIn: '7d' });
-
-          const itemsHtml = newOrder.items.map((item: any) => {
-            const product = item.product;
-            return `
-              <tr>
-                <td style="padding: 15px 10px; border-bottom: 1px solid #d9e2dc;">
-                  <p style="margin: 0; font-weight: bold; color: #11231a; font-size: 15px;">${product?.name || 'Product'}</p>
-                  <p style="margin: 5px 0 0; color: #61756a; font-size: 13px;">Qty: ${item.quantity}</p>
-                </td>
-                <td style="padding: 15px 0; border-bottom: 1px solid #d9e2dc; text-align: right;">
-                  <p style="margin: 0; font-weight: bold; color: #11231a; font-size: 15px;">₹${item.price}</p>
-                </td>
-              </tr>
-            `;
-          }).join('');
-
-          const htmlMessage = `
-            <div style="font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #d9e2dc; border-radius: 10px; overflow: hidden; background-color: #ffffff;">
-              <div style="background-color: #11231a; padding: 30px; text-align: center;">
-                <h1 style="color: #ffffff; margin: 0; font-size: 24px; letter-spacing: 2px; text-transform: uppercase;">Chooseme</h1>
-              </div>
-              <div style="padding: 40px 30px;">
-                <h2 style="color: #11231a; font-size: 20px; margin-top: 0; margin-bottom: 20px;">Order Confirmation</h2>
-                <p style="color: #47594e; font-size: 16px; line-height: 1.6; margin-bottom: 20px;">
-                  Dear <strong>${req.user.name}</strong>,<br><br>
-                  Thank you for your purchase! Your order has been placed successfully and is now being processed.
-                </p>
-                <div style="background-color: #f5f8f6; border: 1px solid #e9efeb; border-radius: 8px; padding: 20px; margin-bottom: 30px; text-align: center;">
-                  <p style="margin: 0 0 10px 0; color: #34453b; font-size: 15px;"><strong>Order ID:</strong> <span style="color: #11231a;">${newOrder._id}</span></p>
-                  <p style="margin: 0 0 10px 0; color: #34453b; font-size: 15px;"><strong>Order Date:</strong> <span style="color: #11231a;">${String(newOrder.createdAt?.getDate() || new Date().getDate()).padStart(2, '0')}/${String((newOrder.createdAt?.getMonth() || new Date().getMonth()) + 1).padStart(2, '0')}/${newOrder.createdAt?.getFullYear() || new Date().getFullYear()}</span></p>
-                </div>
-
-                <h3 style="color: #11231a; font-size: 18px; margin-bottom: 15px; border-bottom: 2px solid #e9efeb; padding-bottom: 10px;">Order Details</h3>
-                <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
-                  <tbody>
-                    ${itemsHtml}
-                  </tbody>
-                </table>
-                
-                <div style="background-color: #f5f8f6; border-radius: 8px; padding: 20px; margin-bottom: 30px;">
-                  <table style="width: 100%; border-collapse: collapse;">
-                    <tr>
-                      <td style="padding-bottom: 10px; color: #61756a; font-size: 14px;">Subtotal:</td>
-                      <td style="padding-bottom: 10px; color: #11231a; font-weight: bold; font-size: 14px; text-align: right;">₹${newOrder.subtotal}</td>
-                    </tr>
-                    ${newOrder.discount > 0 ? `
-                    <tr>
-                      <td style="padding-bottom: 10px; color: #61756a; font-size: 14px;">Discount:</td>
-                      <td style="padding-bottom: 10px; color: #009a47; font-weight: bold; font-size: 14px; text-align: right;">-₹${newOrder.discount}</td>
-                    </tr>
-                    ` : ''}
-                    <tr>
-                      <td style="padding-bottom: 15px; color: #61756a; font-size: 14px;">Shipping:</td>
-                      <td style="padding-bottom: 15px; color: #11231a; font-weight: bold; font-size: 14px; text-align: right;">${newOrder.shippingFee > 0 ? `₹${newOrder.shippingFee}` : 'Free'}</td>
-                    </tr>
-                    <tr>
-                      <td style="padding-top: 15px; border-top: 1px solid #d9e2dc; color: #11231a; font-weight: bold; font-size: 16px;">Total:</td>
-                      <td style="padding-top: 15px; border-top: 1px solid #d9e2dc; color: #11231a; font-weight: bold; font-size: 18px; text-align: right;">₹${newOrder.total}</td>
-                    </tr>
-                  </table>
-                </div>
-
-                <p style="color: #47594e; font-size: 15px; line-height: 1.6; margin-bottom: 30px;">
-                  We will send you another email once your order has been shipped. If you have any questions, feel free to reply to this email.
-                </p>
-                <div style="text-align: center;">
-                  <a href="${process.env.FRONTEND_URL || 'https://heedy-frontend.vercel.app'}/profile?token=${autoLoginToken}" style="background-color: #11231a; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 6px; font-weight: bold; font-size: 14px; display: inline-block;">View Order Details</a>
-                </div>
-              </div>
-              <div style="background-color: #f5f8f6; padding: 20px; text-align: center; border-top: 1px solid #d9e2dc;">
-                <p style="color: #8a9d92; font-size: 13px; margin: 0;">© ${new Date().getFullYear()} Chooseme. All rights reserved.</p>
-              </div>
-            </div>
-          `;
+          const orderUrl = frontendLink(`/profile?token=${autoLoginToken}`);
+          const mail = orderConfirmationEmail({ customerName: req.user.name, order: newOrder as any, orderUrl });
           await sendEmail({
             email: req.user.email,
-            subject: 'Order Confirmation - Chooseme',
-            html: htmlMessage
+            subject: mail.subject,
+            message: mail.text,
+            html: mail.html
           });
-          console.log('Order confirmation email process completed without throwing errors.');
+          console.log(`Order confirmation email sent for order ${newOrder._id}`);
         } else {
           console.log('Skipping email send because user or user.email is missing.');
         }
@@ -264,109 +190,14 @@ export const updateOrderStatus = async (req: Request, res: Response) => {
       const user = order.user as any;
       if (user && user.email) {
         const autoLoginToken = jwt.sign({ id: user._id, role: user.role || 'customer' }, process.env.JWT_SECRET || 'secret', { expiresIn: '7d' });
-        let statusColor = '#009a47'; // default blue
-        let statusMessage = "There is an update regarding your recent order.";
-        let subject = `Order Status Update - Chooseme`;
-
-        if (orderStatus === 'processing') {
-          statusColor = '#f59e0b'; // orange
-          statusMessage = "Your order has been placed successfully and is now being processed.";
-          subject = `Order Placed - Chooseme`;
-        } else if (orderStatus === 'shipped') {
-          statusColor = '#009a47'; // blue
-          statusMessage = "Great news! Your order has been shipped and is on its way to you.";
-          subject = `Order Shipped - Chooseme`;
-        } else if (orderStatus === 'delivered') {
-          statusColor = '#009a47'; // green
-          statusMessage = "Your order has been delivered successfully. We hope you enjoy your purchase!";
-          subject = `Order Delivered - Chooseme`;
-        } else if (orderStatus === 'cancelled') {
-          statusColor = '#ef4444'; // red
-          statusMessage = "Your order has been cancelled. If you have been charged, a refund will be initiated shortly.";
-          subject = `Order Cancelled - Chooseme`;
-        }
-
-        const itemsHtml = order.items.map((item: any) => {
-          const product = item.product;
-          return `
-            <tr>
-              <td style="padding: 15px 10px; border-bottom: 1px solid #d9e2dc;">
-                <p style="margin: 0; font-weight: bold; color: #11231a; font-size: 15px;">${product?.name || 'Product'}</p>
-                <p style="margin: 5px 0 0; color: #61756a; font-size: 13px;">Qty: ${item.quantity}</p>
-              </td>
-              <td style="padding: 15px 0; border-bottom: 1px solid #d9e2dc; text-align: right;">
-                <p style="margin: 0; font-weight: bold; color: #11231a; font-size: 15px;">₹${item.price}</p>
-              </td>
-            </tr>
-          `;
-        }).join('');
-
-        const htmlMessage = `
-            <div style="font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #d9e2dc; border-radius: 10px; overflow: hidden; background-color: #ffffff;">
-              <div style="background-color: #11231a; padding: 30px; text-align: center;">
-                <h1 style="color: #ffffff; margin: 0; font-size: 24px; letter-spacing: 2px; text-transform: uppercase;">Chooseme</h1>
-              </div>
-              <div style="padding: 40px 30px;">
-                <h2 style="color: #11231a; font-size: 20px; margin-top: 0; margin-bottom: 20px;">Order Status Update</h2>
-                <p style="color: #47594e; font-size: 16px; line-height: 1.6; margin-bottom: 20px;">
-                  Dear <strong>${user.name}</strong>,<br><br>
-                  ${statusMessage}
-                </p>
-                <div style="background-color: #f5f8f6; border: 1px solid #e9efeb; border-radius: 8px; padding: 20px; margin-bottom: 30px; text-align: center;">
-                  <p style="margin: 0 0 10px 0; color: #34453b; font-size: 15px;"><strong>Order ID:</strong> <span style="color: #11231a;">${order._id}</span></p>
-                  <p style="margin: 0 0 10px 0; color: #34453b; font-size: 15px;"><strong>Order Date:</strong> <span style="color: #11231a;">${String(new Date(order.createdAt).getDate()).padStart(2, '0')}/${String(new Date(order.createdAt).getMonth() + 1).padStart(2, '0')}/${new Date(order.createdAt).getFullYear()}</span></p>
-                  <p style="margin: 0; color: #34453b; font-size: 15px;">Current Status:</p>
-                  <div style="display: inline-block; background-color: ${statusColor}15; color: ${statusColor}; padding: 8px 16px; border-radius: 20px; font-weight: bold; font-size: 16px; text-transform: uppercase; margin-top: 10px; border: 1px solid ${statusColor}40;">
-                    ${orderStatus}
-                  </div>
-                </div>
-
-                <h3 style="color: #11231a; font-size: 18px; margin-bottom: 15px; border-bottom: 2px solid #e9efeb; padding-bottom: 10px;">Order Details</h3>
-                <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
-                  <tbody>
-                    ${itemsHtml}
-                  </tbody>
-                </table>
-                
-                <div style="background-color: #f5f8f6; border-radius: 8px; padding: 20px; margin-bottom: 30px;">
-                  <table style="width: 100%; border-collapse: collapse;">
-                    <tr>
-                      <td style="padding-bottom: 10px; color: #61756a; font-size: 14px;">Subtotal:</td>
-                      <td style="padding-bottom: 10px; color: #11231a; font-weight: bold; font-size: 14px; text-align: right;">₹${order.subtotal}</td>
-                    </tr>
-                    ${order.discount > 0 ? `
-                    <tr>
-                      <td style="padding-bottom: 10px; color: #61756a; font-size: 14px;">Discount:</td>
-                      <td style="padding-bottom: 10px; color: #009a47; font-weight: bold; font-size: 14px; text-align: right;">-₹${order.discount}</td>
-                    </tr>
-                    ` : ''}
-                    <tr>
-                      <td style="padding-bottom: 15px; color: #61756a; font-size: 14px;">Shipping:</td>
-                      <td style="padding-bottom: 15px; color: #11231a; font-weight: bold; font-size: 14px; text-align: right;">${order.shippingFee > 0 ? `₹${order.shippingFee}` : 'Free'}</td>
-                    </tr>
-                    <tr>
-                      <td style="padding-top: 15px; border-top: 1px solid #d9e2dc; color: #11231a; font-weight: bold; font-size: 16px;">Total:</td>
-                      <td style="padding-top: 15px; border-top: 1px solid #d9e2dc; color: #11231a; font-weight: bold; font-size: 18px; text-align: right;">₹${order.total}</td>
-                    </tr>
-                  </table>
-                </div>
-
-                <p style="color: #47594e; font-size: 15px; line-height: 1.6; margin-bottom: 30px;">
-                  Thank you for shopping with Chooseme. If you have any questions, feel free to reply to this email.
-                </p>
-                <div style="text-align: center;">
-                  <a href="${process.env.FRONTEND_URL || 'https://heedy-frontend.vercel.app'}/profile?token=${autoLoginToken}" style="background-color: #11231a; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 6px; font-weight: bold; font-size: 14px; display: inline-block;">View Order History</a>
-                </div>
-              </div>
-              <div style="background-color: #f5f8f6; padding: 20px; text-align: center; border-top: 1px solid #d9e2dc;">
-                <p style="color: #8a9d92; font-size: 13px; margin: 0;">© ${new Date().getFullYear()} Chooseme Luxury. All rights reserved.</p>
-              </div>
-            </div>
-        `;
+        // NOTE: auto-login token in email links is removed in Phase 3 (security fixes).
+        const orderUrl = frontendLink(`/profile?token=${autoLoginToken}`);
+        const mail = orderStatusEmail({ customerName: user.name, order: order as any, status: orderStatus, orderUrl });
         await sendEmail({
           email: user.email,
-          subject: subject,
-          html: htmlMessage
+          subject: mail.subject,
+          message: mail.text,
+          html: mail.html
         });
       } else {
         console.warn(`Skipping email for order ${order._id} because user email is missing.`);

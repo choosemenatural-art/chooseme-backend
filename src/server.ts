@@ -1,9 +1,13 @@
 import app from './app';
 import { connectDB } from './config/db';
 import { ENV } from './config/env';
+import { validateEmailConfig } from './config/email';
 
 const startServer = async () => {
   try {
+    // Validate email configuration (throws in production if incomplete)
+    validateEmailConfig();
+
     // Connect to database
     await connectDB();
 

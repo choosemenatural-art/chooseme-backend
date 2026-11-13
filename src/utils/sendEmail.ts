@@ -1,6 +1,7 @@
-import sgMail from '@sendgrid/mail';
+import { Resend } from 'resend';
+import { EMAIL_CONFIG, checkEmailConfig } from '../config/email';
 
-// Email configuration interface
+// Email options interface (unchanged from the previous SendGrid implementation)
 interface EmailOptions {
   email: string;
   subject: string;
@@ -8,100 +9,71 @@ interface EmailOptions {
   html?: string;
 }
 
-// Initialize SendGrid
-const initSendGrid = (): void => {
-  if (process.env.SENDGRID_API_KEY) {
-    sgMail.setApiKey(process.env.SENDGRID_API_KEY);
-  } else {
-    console.warn('⚠️ SENDGRID_API_KEY is not configured');
-  }
+let client: Resend | null = null;
+const getClient = (): Resend => {
+  if (!client) client = new Resend(EMAIL_CONFIG.resendApiKey);
+  return client;
 };
 
-// Initialize early
-initSendGrid();
+/** Quote the display name if it contains characters that are special in address headers. */
+const formatFrom = (name: string, address: string): string => {
+  if (!name) return address;
+  const safe = /[",<>@()[\]:;\\]/.test(name) ? `"${name.replace(/["\\]/g, '\\$&')}"` : name;
+  return `${safe} <${address}>`;
+};
+
+const escapeHtml = (s: string): string =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /**
- * Send email using SendGrid
- * 
- * @param options - Email options (recipient, subject, content)
- * @returns Promise with email send result
+ * Send an email using Resend.
+ *
+ * @param options - recipient, subject, and plain-text `message` and/or `html`
+ * @returns { success, provider, id } on success; throws on failure
  */
 export const sendEmail = async (options: EmailOptions): Promise<any> => {
-  // Use SENDGRID_FROM_EMAIL if set, otherwise fallback or error
-  const fromEmail = process.env.SENDGRID_FROM_EMAIL || 'choosemenatural@gmail.com';
-  const fromName = process.env.FROM_NAME || 'Chooseme';
-
-  // Validate email address
   if (!options.email || !options.email.includes('@')) {
     throw new Error('Invalid recipient email address');
   }
 
-  if (!process.env.SENDGRID_API_KEY) {
-    throw new Error('SENDGRID_API_KEY is not configured');
+  const { errors } = checkEmailConfig();
+  if (errors.length > 0) {
+    throw new Error(`Email is not configured: ${errors.join('; ')}`);
   }
 
-  const msg: any = {
+  const text = options.message || undefined;
+  const html = options.html || (options.message ? `<p>${escapeHtml(options.message).replace(/\n/g, '<br>')}</p>` : undefined);
+  if (!text && !html) {
+    throw new Error('Email must have a message or html body');
+  }
+
+  const { data, error } = await getClient().emails.send({
+    from: formatFrom(EMAIL_CONFIG.fromName, EMAIL_CONFIG.fromAddress),
     to: options.email,
-    from: {
-      email: fromEmail,
-      name: fromName,
-    },
     subject: options.subject,
-  };
+    ...(html ? { html } : {}),
+    ...(text ? { text } : {}),
+    ...(EMAIL_CONFIG.replyTo ? { replyTo: EMAIL_CONFIG.replyTo } : {}),
+  } as any);
 
-  // SendGrid requires at least one non-empty content block.
-  // We'll always provide both text and html to be safe.
-  msg.text = options.message || 'Please view this email in a modern email client that supports HTML.';
-  
-  if (options.html) {
-    msg.html = options.html;
-  } else if (options.message) {
-    msg.html = `<p>${options.message}</p>`;
-  } else {
-    msg.html = `<p>Please view this email in a modern email client that supports HTML.</p>`;
-  }
-
-  try {
-    const response = await sgMail.send(msg);
-
-    console.log('✅ Email sent via SendGrid:', {
-      to: options.email,
-      subject: options.subject,
-      statusCode: response[0].statusCode,
-    });
-
-    return {
-      success: true,
-      provider: 'sendgrid',
-      statusCode: response[0].statusCode,
-    };
-  } catch (error: any) {
-    console.error('❌ Failed to send email via SendGrid:', {
-      error: error.response?.body ? JSON.stringify(error.response.body, null, 2) : error.message,
-      to: options.email,
+  if (error || !data) {
+    console.error('❌ Failed to send email via Resend:', {
+      name: error?.name,
+      message: error?.message,
       subject: options.subject,
     });
-    throw new Error(`Email sending failed: ${error.message}`);
+    throw new Error(`Email sending failed: ${error?.message || 'unknown error'}`);
   }
+
+  console.log('✅ Email sent via Resend:', { id: data.id, subject: options.subject });
+  return { success: true, provider: 'resend', id: data.id };
 };
 
 /**
- * Verify email connection
+ * Verify email configuration (kept for interface compatibility).
+ * Resend is a stateless HTTPS API, so this only checks configuration.
  */
-export const verifyEmailConnection = async (): Promise<boolean> => {
-  const isConfigured = !!process.env.SENDGRID_API_KEY;
-  if (isConfigured) {
-    console.log('✅ SendGrid API Key is configured');
-  } else {
-    console.log('❌ SendGrid API Key is MISSING');
-  }
-  return isConfigured;
-};
+export const verifyEmailConnection = async (): Promise<boolean> => checkEmailConfig().errors.length === 0;
 
-/**
- * Close email connection (Not needed for SendGrid, kept for compatibility if used elsewhere)
- */
-export const closeEmailConnection = (): void => {
-  // No-op for SendGrid
-  console.log('📧 SendGrid does not require connection closing');
-};
+/** Kept for interface compatibility; Resend has no persistent connection to close. */
+export const closeEmailConnection = (): void => {};
