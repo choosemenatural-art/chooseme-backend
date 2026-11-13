@@ -12,7 +12,7 @@ mail_1.default.setApiKey(process.env.SENDGRID_API_KEY || '');
 const sendEmail = async (options) => {
     try {
         const fromEmail = process.env.SENDGRID_FROM_EMAIL || 'noreply@heedy.com';
-        const fromName = process.env.FROM_NAME || 'Heedy';
+        const fromName = process.env.FROM_NAME || 'Chooseme';
         const msg = {
             to: options.email,
             from: {

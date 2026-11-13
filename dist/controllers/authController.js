@@ -45,6 +45,7 @@ exports.loginAdmin = (0, asyncHandler_1.asyncHandler)(async (req, res) => {
         _id: user._id,
         name: user.name,
         email: user.email,
+        phone: user.phone,
         role: user.role,
         token
     });
@@ -108,7 +109,7 @@ exports.registerCustomer = (0, asyncHandler_1.asyncHandler)(async (req, res) => 
     const message = `Your email verification code is: ${otp}\n\nIt expires in 10 minutes.`;
     await (0, sendEmail_1.sendEmail)({
         email: user.email,
-        subject: 'Heedy - Verify your email',
+        subject: 'Chooseme - Verify your email',
         message
     });
     (0, responseHandler_1.successResponse)(res, 201, 'OTP sent to your email. Please verify to complete registration.', {
@@ -149,6 +150,7 @@ exports.verifyOtp = (0, asyncHandler_1.asyncHandler)(async (req, res) => {
         _id: user._id,
         name: user.name,
         email: user.email,
+        phone: user.phone,
         role: user.role,
         token
     });
@@ -175,7 +177,7 @@ exports.resendOtp = (0, asyncHandler_1.asyncHandler)(async (req, res) => {
     const message = `Your new email verification code is: ${otp}\n\nIt expires in 10 minutes.`;
     await (0, sendEmail_1.sendEmail)({
         email: user.email,
-        subject: 'Heedy Luxury - Verify your email',
+        subject: 'Chooseme Luxury - Verify your email',
         message
     });
     (0, responseHandler_1.successResponse)(res, 200, 'A new OTP has been sent to your email', null);
@@ -210,6 +212,7 @@ exports.loginCustomer = (0, asyncHandler_1.asyncHandler)(async (req, res) => {
         _id: user._id,
         name: user.name,
         email: user.email,
+        phone: user.phone,
         role: user.role,
         token
     });
@@ -300,6 +303,7 @@ exports.googleAuth = (0, asyncHandler_1.asyncHandler)(async (req, res) => {
             _id: user._id,
             name: user.name,
             email: user.email,
+            phone: user.phone,
             role: user.role,
             token
         });

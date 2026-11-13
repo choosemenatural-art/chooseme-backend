@@ -58,14 +58,14 @@ export const loginAdmin = asyncHandler(async (req: Request, res: Response) => {
 
 // Helper to quickly create a test admin user (Can be removed later)
 export const createTestAdmin = asyncHandler(async (req: Request, res: Response) => {
-  const userExists = await User.findOne({ email: 'admin@heedy.com' });
+  const userExists = await User.findOne({ email: 'admin@chooseme.com' });
   if (userExists) {
     return errorResponse(res, 400, 'Admin already exists');
   }
 
   const admin = await User.create({
     name: 'System Admin',
-    email: 'admin@heedy.com',
+    email: 'admin@chooseme.com',
     password: 'password123',
     role: 'superadmin'
   });
@@ -124,7 +124,7 @@ export const registerCustomer = asyncHandler(async (req: Request, res: Response)
   const message = `Your email verification code is: ${otp}\n\nIt expires in 10 minutes.`;
   await sendEmail({
     email: user.email,
-    subject: 'Heedy - Verify your email',
+    subject: 'Chooseme - Verify your email',
     message
   });
 
@@ -212,7 +212,7 @@ export const resendOtp = asyncHandler(async (req: Request, res: Response) => {
   const message = `Your new email verification code is: ${otp}\n\nIt expires in 10 minutes.`;
   await sendEmail({
     email: user.email,
-    subject: 'Heedy Luxury - Verify your email',
+    subject: 'Chooseme Luxury - Verify your email',
     message
   });
 

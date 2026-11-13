@@ -9,7 +9,7 @@ async function testSendGrid() {
   console.log('\n📧 Configuration:');
   console.log('   SENDGRID_API_KEY:', process.env.SENDGRID_API_KEY ? '***configured***' : 'NOT SET');
   console.log('   SENDGRID_FROM_EMAIL:', process.env.SENDGRID_FROM_EMAIL || 'NOT SET');
-  console.log('   FROM_NAME:', process.env.FROM_NAME || 'Heedy');
+  console.log('   FROM_NAME:', process.env.FROM_NAME || 'Chooseme');
 
   if (!process.env.SENDGRID_API_KEY) {
     console.error('\n❌ ERROR: SENDGRID_API_KEY not configured!');
@@ -40,21 +40,21 @@ async function testSendGrid() {
       to: process.env.SENDGRID_FROM_EMAIL, // Send to yourself
       from: {
         email: process.env.SENDGRID_FROM_EMAIL,
-        name: process.env.FROM_NAME || 'Heedy',
+        name: process.env.FROM_NAME || 'Chooseme',
       },
-      subject: '✅ SendGrid Test - Heedy Backend',
+      subject: '✅ SendGrid Test - Chooseme Backend',
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-          <div style="background-color: #111827; padding: 30px; text-align: center; border-radius: 10px 10px 0 0;">
-            <h1 style="color: #ffffff; margin: 0;">Heedy</h1>
+          <div style="background-color: #11231a; padding: 30px; text-align: center; border-radius: 10px 10px 0 0;">
+            <h1 style="color: #ffffff; margin: 0;">Chooseme</h1>
           </div>
-          <div style="background-color: #ffffff; padding: 30px; border: 1px solid #e5e7eb; border-radius: 0 0 10px 10px;">
-            <h2 style="color: #111827;">✅ SendGrid is Working!</h2>
-            <p style="color: #4b5563; font-size: 16px; line-height: 1.6;">
+          <div style="background-color: #ffffff; padding: 30px; border: 1px solid #d9e2dc; border-radius: 0 0 10px 10px;">
+            <h2 style="color: #11231a;">✅ SendGrid is Working!</h2>
+            <p style="color: #47594e; font-size: 16px; line-height: 1.6;">
               Congratulations! Your SendGrid configuration is working correctly.
             </p>
-            <div style="background-color: #f0fdf4; border-left: 4px solid #10b981; padding: 15px; margin: 20px 0;">
-              <p style="margin: 0; color: #065f46;">
+            <div style="background-color: #edfbf2; border-left: 4px solid #009a47; padding: 15px; margin: 20px 0;">
+              <p style="margin: 0; color: #00562a;">
                 <strong>✓ SendGrid API connected</strong><br>
                 <strong>✓ Email sending functional</strong><br>
                 <strong>✓ Vercel compatible</strong><br>
@@ -62,7 +62,7 @@ async function testSendGrid() {
                 <strong>✓ No professional email needed</strong>
               </p>
             </div>
-            <p style="color: #6b7280; font-size: 14px;">
+            <p style="color: #61756a; font-size: 14px;">
               Test sent at: ${new Date().toLocaleString()}<br>
               From: ${process.env.SENDGRID_FROM_EMAIL}
             </p>

@@ -1,4 +1,4 @@
-# 🚀 Heedy Backend - Quick Guide
+# 🚀 Chooseme Backend - Quick Guide
 
 ## 📧 Email Configuration (Resend)
 Order emails now use **Resend API** (replacing Nodemailer).

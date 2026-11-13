@@ -1,7 +1,7 @@
 {
-  "name": "heedy-backend",
+  "name": "chooseme-backend",
   "version": "1.0.0",
-  "description": "Professional backend for Heedy admin dashboard",
+  "description": "Professional backend for Chooseme admin dashboard",
   "main": "dist/server.js",
   "scripts": {
     "start": "node dist/server.js",

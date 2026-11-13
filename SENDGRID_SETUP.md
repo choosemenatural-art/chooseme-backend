@@ -25,7 +25,7 @@
 
 1. After login, go to: **Settings** → **API Keys**
 2. Click **"Create API Key"**
-3. Name: `Heedy Production`
+3. Name: `Chooseme Production`
 4. Permission: **"Full Access"** or **"Mail Send"**
 5. Click **"Create & View"**
 6. **Copy the API key** (starts with `SG.`)
@@ -44,10 +44,10 @@ SendGrid requires sender verification (free, no domain needed):
 2. Click **"Create New Sender"**
 3. Fill in:
    ```
-   From Name: Heedy
+   From Name: Chooseme
    From Email: muhammedminhaj798@gmail.com
    Reply To: muhammedminhaj798@gmail.com
-   Company: Heedy
+   Company: Chooseme
    Address: Your address
    City: Your city
    Country: India
@@ -59,7 +59,7 @@ SendGrid requires sender verification (free, no domain needed):
 
 #### Option B: Domain Authentication (Professional - Requires Domain)
 
-Only if you have a domain (heedy.com):
+Only if you have a domain (chooseme.com):
 1. Go to: **Settings** → **Sender Authentication** → **Domain Authentication**
 2. Add your domain
 3. Add DNS records to your domain registrar
@@ -79,7 +79,7 @@ SENDGRID_FROM_EMAIL=muhammedminhaj798@gmail.com
 # Nodemailer Configuration (Local Development)
 SMTP_USER=muhammedminhaj798@gmail.com
 SMTP_PASS=bkjlocxukgqftnir
-FROM_NAME=Heedy
+FROM_NAME=Chooseme
 ```
 
 ---
@@ -108,7 +108,7 @@ Add environment variables:
    ```
    SENDGRID_API_KEY = SG.your_api_key_here
    SENDGRID_FROM_EMAIL = muhammedminhaj798@gmail.com
-   FROM_NAME = Heedy
+   FROM_NAME = Chooseme
    NODE_ENV = production
    ```
 

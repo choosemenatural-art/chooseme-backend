@@ -38,7 +38,7 @@
 2. Sign up with: `muhammedminhaj798@gmail.com`
 3. Verify your email
 4. Go to: **Settings** → **API Keys**
-5. Create API Key: `Heedy Production`
+5. Create API Key: `Chooseme Production`
 6. Permission: **"Mail Send"** or **"Full Access"**
 7. **Copy the key** (starts with `SG.`)
 
@@ -63,7 +63,7 @@ SENDGRID_FROM_EMAIL=muhammedminhaj798@gmail.com
 # Nodemailer (Local Development)
 SMTP_USER=muhammedminhaj798@gmail.com
 SMTP_PASS=bkjlocxukgqftnir
-FROM_NAME=Heedy
+FROM_NAME=Chooseme
 ```
 
 ### Step 4: Test
@@ -82,7 +82,7 @@ Add environment variables in Vercel:
 ```
 SENDGRID_API_KEY = SG.your_key_here
 SENDGRID_FROM_EMAIL = muhammedminhaj798@gmail.com
-FROM_NAME = Heedy
+FROM_NAME = Chooseme
 NODE_ENV = production
 ```
 

@@ -17,7 +17,7 @@ const storage = new multer_storage_cloudinary_1.CloudinaryStorage({
     cloudinary: cloudinary_1.v2,
     params: async (req, file) => {
         return {
-            folder: 'heedy_products',
+            folder: 'chooseme_products',
             allowed_formats: ['jpg', 'png', 'jpeg', 'webp'],
             public_id: file.fieldname + '-' + Date.now(),
         };

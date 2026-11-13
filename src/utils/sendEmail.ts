@@ -28,8 +28,8 @@ initSendGrid();
  */
 export const sendEmail = async (options: EmailOptions): Promise<any> => {
   // Use SENDGRID_FROM_EMAIL if set, otherwise fallback or error
-  const fromEmail = process.env.SENDGRID_FROM_EMAIL || 'noreply@heedy.com';
-  const fromName = process.env.FROM_NAME || 'Heedy';
+  const fromEmail = process.env.SENDGRID_FROM_EMAIL || 'choosemenatural@gmail.com';
+  const fromName = process.env.FROM_NAME || 'Chooseme';
 
   // Validate email address
   if (!options.email || !options.email.includes('@')) {
