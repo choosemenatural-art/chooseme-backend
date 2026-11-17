@@ -65,7 +65,6 @@ export const verifyPayment = async (req: Request, res: Response) => {
       items,
       shippingAddress,
       subtotal,
-      discount,
       shippingFee,
       total,
     } = req.body;
@@ -90,7 +89,7 @@ export const verifyPayment = async (req: Request, res: Response) => {
         items,
         shippingAddress,
         subtotal,
-        discount,
+        discount: 0, // coupons removed; never trust a client-supplied discount
         shippingFee,
         total,
         paymentMethod: 'razorpay',

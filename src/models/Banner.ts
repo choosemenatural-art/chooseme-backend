@@ -10,8 +10,8 @@ export interface IBanner extends Document {
 
 const bannerSchema = new Schema<IBanner>(
   {
-    title: { type: String, required: true, trim: true },
-    description: { type: String, required: true },
+    title: { type: String, trim: true, default: '' },
+    description: { type: String, trim: true, default: '' },
     image: { type: String, required: true },
     mobileImage: { type: String },
     status: { type: String, default: 'ACTIVE' },

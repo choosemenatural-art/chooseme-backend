@@ -13,7 +13,6 @@ export interface IProduct extends Document {
   variants: IVariant[];
   starRating: number;
   reviewsCount: number;
-  offerText?: string;
   keyFeatures?: string;
   images: string[];
   status: string;
@@ -34,7 +33,6 @@ const productSchema = new Schema<IProduct>(
     variants: [variantSchema],
     starRating: { type: Number, default: 0, min: 0, max: 5 },
     reviewsCount: { type: Number, default: 0 },
-    offerText: { type: String },
     keyFeatures: { type: String },
     images: [{ type: String }],
     status: { type: String, default: 'In Stock' },
