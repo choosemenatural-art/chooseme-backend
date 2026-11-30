@@ -14,37 +14,56 @@ const razorpayInstance = new Razorpay({
   key_secret: process.env.RAZORPAY_KEY_SECRET || 'dummy_key_secret',
 });
 
+const SHIPPING_FEE = 0;
+
+const isRazorpayConfigured = () =>
+  !!process.env.RAZORPAY_KEY_ID &&
+  !!process.env.RAZORPAY_KEY_SECRET &&
+  process.env.RAZORPAY_KEY_ID !== 'dummy_key_id';
+
+// Prices come from the database, never from the browser, so a customer can't change what they pay.
+const priceItems = async (rawItems: any[]) => {
+  if (!Array.isArray(rawItems) || rawItems.length === 0) throw new Error('Your cart is empty.');
+  const items = [];
+  for (const raw of rawItems) {
+    const quantity = Math.floor(Number(raw?.quantity));
+    if (!raw?.product || !Number.isFinite(quantity) || quantity < 1) throw new Error('Invalid cart item.');
+    const product: any = await Product.findById(raw.product).lean();
+    if (!product) throw new Error('A product in your cart is no longer available.');
+    const variant = product.variants?.find((v: any) => v.volume === raw.size) || product.variants?.[0];
+    if (!variant || !(variant.price > 0)) throw new Error(`${product.name} has no valid price.`);
+    items.push({ product: product._id, quantity, price: variant.price, size: variant.volume });
+  }
+  const subtotal = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+  return { items, subtotal, shippingFee: SHIPPING_FEE, total: subtotal + SHIPPING_FEE };
+};
+
 // Create Order — Only creates a Razorpay order, does NOT save to DB yet
 export const createOrder = async (req: Request, res: Response) => {
   try {
-    const { total } = req.body;
-
-    let razorpayOrder;
-    let isMock = false;
-
-    // Razorpay requires minimum ₹1 (100 paise)
-    if (!process.env.RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY_ID === 'dummy_key_id' || total < 1) {
-      razorpayOrder = {
-        id: `mock_order_${Date.now()}`,
-        amount: Math.round(total * 100),
-        currency: 'INR'
-      };
-      isMock = true;
-    } else {
-      const options = {
-        amount: Math.round(total * 100),
-        currency: "INR",
-        receipt: `receipt_order_${Date.now()}`
-      };
-      razorpayOrder = await razorpayInstance.orders.create(options);
+    if (!isRazorpayConfigured()) {
+      console.error('Razorpay keys are missing: set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.');
+      return res.status(503).json({ success: false, message: 'Online payment is not available right now. Please try again later.' });
     }
+
+    let priced;
+    try {
+      priced = await priceItems(req.body.items);
+    } catch (e: any) {
+      return res.status(400).json({ success: false, message: e.message });
+    }
+
+    const razorpayOrder = await razorpayInstance.orders.create({
+      amount: Math.round(priced.total * 100),
+      currency: "INR",
+      receipt: `receipt_order_${Date.now()}`
+    });
 
     // No DB save here — order saved only after payment verified
     res.status(200).json({
       success: true,
       data: {
         razorpayOrder,
-        isMock,
         key_id: process.env.RAZORPAY_KEY_ID // Return the key used to generate the order to prevent mismatch
       }
     });
@@ -62,42 +81,62 @@ export const verifyPayment = async (req: Request, res: Response) => {
       razorpay_order_id,
       razorpay_payment_id,
       razorpay_signature,
-      items,
+      items: rawItems,
       shippingAddress,
-      subtotal,
-      shippingFee,
-      total,
     } = req.body;
 
-    let paymentVerified = false;
-
-    if (razorpay_payment_id === 'mock_payment') {
-      paymentVerified = true;
-    } else {
-      const sign = razorpay_order_id + "|" + razorpay_payment_id;
-      const expectedSign = crypto
-        .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET || 'dummy_key_secret')
-        .update(sign.toString())
-        .digest("hex");
-      paymentVerified = razorpay_signature === expectedSign;
+    if (!isRazorpayConfigured()) {
+      return res.status(503).json({ success: false, message: 'Online payment is not available right now.' });
+    }
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+      return res.status(400).json({ success: false, message: 'Missing payment details.' });
     }
 
+    // 1. The signature proves Razorpay really issued this payment for this order.
+    const expectedSign = crypto
+      .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET as string)
+      .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+      .digest("hex");
+    const paymentVerified =
+      typeof razorpay_signature === 'string' &&
+      razorpay_signature.length === expectedSign.length &&
+      crypto.timingSafeEqual(Buffer.from(razorpay_signature), Buffer.from(expectedSign));
+
     if (paymentVerified) {
-      // Payment confirmed — 
+      // 2. Don't save the same payment twice.
+      const existing = await Order.findOne({ razorpayOrderId: razorpay_order_id });
+      if (existing) {
+        return res.status(200).json({ success: true, message: "Order already placed", data: existing });
+      }
+
+      // 3. Re-price the cart from the database and check Razorpay received exactly that amount.
+      let priced;
+      try {
+        priced = await priceItems(rawItems);
+      } catch (e: any) {
+        return res.status(400).json({ success: false, message: e.message });
+      }
+      const rzpOrder: any = await razorpayInstance.orders.fetch(razorpay_order_id);
+      if (Number(rzpOrder.amount) !== Math.round(priced.total * 100)) {
+        console.error(`Amount mismatch for ${razorpay_order_id}: paid ${rzpOrder.amount}, cart ${priced.total * 100}`);
+        return res.status(400).json({ success: false, message: 'Payment amount does not match your cart. Please contact support.' });
+      }
+
+      // Payment confirmed —
       const newOrder = new Order({
         user: req.user?._id,
-        items,
+        items: priced.items,
         shippingAddress,
-        subtotal,
+        subtotal: priced.subtotal,
         discount: 0, // coupons removed; never trust a client-supplied discount
-        shippingFee,
-        total,
+        shippingFee: priced.shippingFee,
+        total: priced.total,
         paymentMethod: 'razorpay',
         paymentStatus: 'completed',
         orderStatus: 'processing',
         razorpayOrderId: razorpay_order_id,
         razorpayPaymentId: razorpay_payment_id,
-        razorpaySignature: razorpay_payment_id === 'mock_payment' ? 'mock_signature' : razorpay_signature,
+        razorpaySignature: razorpay_signature,
       });
 
       await newOrder.save();
