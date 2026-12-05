@@ -5,6 +5,7 @@ import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
 
 import { ENV } from './config/env';
+import { corsOptions } from './config/cors';
 import apiRoutes from './routes';
 import { errorHandler } from './middlewares/errorHandler';
 import { notFoundHandler } from './middlewares/notFoundHandler';
@@ -32,29 +33,10 @@ app.use(helmet({
   },
 }));
 
-// CORS configuration
-const allowedOrigins = process.env.CORS_ORIGIN
-  ?.split(",")
-  .map(o => o.trim()) || [];
-
-const corsConfig = {
-  origin: function (origin: string | undefined, callback: any) {
-    // Allow requests with no origin (mobile apps, Postman, etc.)
-    if (!origin) return callback(null, true);
-
-    if (allowedOrigins.includes(origin)) {
-      callback(null, true);
-    } else {
-      logger.warn(`CORS blocked request from origin: ${origin}`);
-      callback(new Error("Not allowed by CORS"));
-    }
-  },
-  credentials: true,
-  optionsSuccessStatus: 200,
-};
-
-app.use(cors(corsConfig));
-app.options("*", cors(corsConfig));
+// CORS (allowed origins: src/config/cors.ts + CORS_ORIGIN env). Registered
+// before the rate limiter so preflights are answered even when throttled.
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
 // Body parsers with size limits
 app.use(express.json({ limit: '50mb' }));

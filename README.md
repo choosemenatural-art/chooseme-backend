@@ -17,6 +17,15 @@ Add these environment variables to your production dashboard:
 - `RESEND_API_KEY`: Your Resend key
 - `RESEND_FROM_EMAIL`: `onboarding@resend.dev` (or your verified domain)
 - `NODE_ENV`: `production`
+- `CORS_ORIGIN` (optional): comma-separated **extra** browser origins, e.g. a Vercel preview URL.
+
+### CORS
+Allowed origins live in `src/config/cors.ts`: the production sites
+(`choosemenatural.com`, `www.choosemenatural.com`, `chooseme-admin.vercel.app`)
+and local dev (`localhost` / `127.0.0.1` on ports 3000 and 3001) are always allowed.
+`CORS_ORIGIN` only adds to that list. Matching is exact (scheme + host + port, no
+trailing slash, no wildcards) because requests use credentials. Blocked origins are
+logged as `CORS blocked request from origin: ...`.
 
 ---
 
