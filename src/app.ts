@@ -15,6 +15,10 @@ import logger from './utils/logger';
 
 const app: Application = express();
 
+// Render puts one proxy in front of the app. Without this every visitor shares
+// the proxy's IP, so the rate limiter below throttles the whole site at once.
+app.set('trust proxy', 1);
+
 // Security Middlewares
 // Helmet - sets various HTTP headers for security
 app.use(helmet({

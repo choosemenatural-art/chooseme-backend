@@ -17,10 +17,12 @@ declare global {
 export const protect = asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
   let token;
 
-  if (req.cookies.jwt) {
-    token = req.cookies.jwt;
-  } else if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
+  // An explicit bearer token wins over the ambient cookie: the cookie can be a
+  // stale or customer session that would otherwise override a valid admin token.
+  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
     token = req.headers.authorization.split(' ')[1];
+  } else if (req.cookies.jwt) {
+    token = req.cookies.jwt;
   }
 
   if (!token) {

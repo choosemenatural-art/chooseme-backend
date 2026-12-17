@@ -11,11 +11,13 @@ const responseHandler_1 = require("../utils/responseHandler");
 const env_1 = require("../config/env");
 exports.protect = (0, asyncHandler_1.asyncHandler)(async (req, res, next) => {
     let token;
-    if (req.cookies.jwt) {
-        token = req.cookies.jwt;
-    }
-    else if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
+    // An explicit bearer token wins over the ambient cookie: the cookie can be a
+    // stale or customer session that would otherwise override a valid admin token.
+    if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
         token = req.headers.authorization.split(' ')[1];
+    }
+    else if (req.cookies.jwt) {
+        token = req.cookies.jwt;
     }
     if (!token) {
         return (0, responseHandler_1.errorResponse)(res, 401, 'Not authorized, no token provided');
