@@ -6,8 +6,11 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const app_1 = __importDefault(require("./app"));
 const db_1 = require("./config/db");
 const env_1 = require("./config/env");
+const email_1 = require("./config/email");
 const startServer = async () => {
     try {
+        // Validate email configuration (throws in production if incomplete)
+        (0, email_1.validateEmailConfig)();
         // Connect to database
         await (0, db_1.connectDB)();
         // Start Express Server

@@ -38,6 +38,73 @@ const priceItems = async (rawItems: any[]) => {
   return { items, subtotal, shippingFee: SHIPPING_FEE, total: subtotal + SHIPPING_FEE };
 };
 
+// Confirmation email failures are logged, never fail the order.
+const sendConfirmationEmail = async (req: Request, order: any) => {
+  try {
+    if (!req.user?.email) {
+      console.log('Skipping email send because user or user.email is missing.');
+      return;
+    }
+    // NOTE: auto-login token in email links is removed in Phase 3 (security fixes).
+    const autoLoginToken = jwt.sign({ id: req.user._id, role: (req.user as any).role || 'customer' }, process.env.JWT_SECRET || 'secret', { expiresIn: '7d' });
+    const orderUrl = frontendLink(`/profile?token=${autoLoginToken}`);
+    const mail = orderConfirmationEmail({ customerName: req.user.name, order, orderUrl });
+    await sendEmail({ email: req.user.email, subject: mail.subject, message: mail.text, html: mail.html });
+    console.log(`Order confirmation email sent for order ${order._id}`);
+  } catch (emailErr) {
+    console.error('Error sending confirmation email:', emailErr);
+  }
+};
+
+// Only the address fields the schema knows about, as strings.
+// Street is optional in the address form but required by the schema: fall back to the city.
+const pickAddress = (a: any) => ({
+  street: String(a?.street || a?.city || '').trim(),
+  city: String(a?.city ?? '').trim(),
+  state: String(a?.state ?? '').trim(),
+  zipCode: String(a?.zipCode ?? '').trim(),
+  country: String(a?.country ?? 'India').trim(),
+});
+
+// Cash on Delivery — saved straight away; paid when delivered.
+export const placeCodOrder = async (req: Request, res: Response) => {
+  try {
+    const shippingAddress = pickAddress(req.body.shippingAddress);
+    if (Object.values(shippingAddress).some((v) => !v)) {
+      return res.status(400).json({ success: false, message: 'Please choose a complete shipping address (city, state, PIN code).' });
+    }
+
+    let priced;
+    try {
+      priced = await priceItems(req.body.items);
+    } catch (e: any) {
+      return res.status(400).json({ success: false, message: e.message });
+    }
+
+    const newOrder = new Order({
+      user: req.user?._id,
+      items: priced.items,
+      shippingAddress,
+      subtotal: priced.subtotal,
+      discount: 0,
+      shippingFee: priced.shippingFee,
+      total: priced.total,
+      paymentMethod: 'cod',
+      paymentStatus: 'pending',
+      orderStatus: 'processing',
+    });
+
+    await newOrder.save();
+    await newOrder.populate('items.product', 'name images variants');
+    await sendConfirmationEmail(req, newOrder);
+
+    res.status(201).json({ success: true, message: 'Order placed with Cash on Delivery', data: newOrder });
+  } catch (error: any) {
+    console.error('Error placing COD order:', error);
+    res.status(500).json({ success: false, message: error.message || 'Error placing order' });
+  }
+};
+
 // Create Order — Only creates a Razorpay order, does NOT save to DB yet
 export const createOrder = async (req: Request, res: Response) => {
   try {
@@ -142,26 +209,7 @@ export const verifyPayment = async (req: Request, res: Response) => {
       await newOrder.save();
       await newOrder.populate('items.product', 'name images variants');
 
-      // Send Order Confirmation Email
-      try {
-        if (req.user && req.user.email) {
-          // NOTE: auto-login token in email links is removed in Phase 3 (security fixes).
-          const autoLoginToken = jwt.sign({ id: req.user._id, role: (req.user as any).role || 'customer' }, process.env.JWT_SECRET || 'secret', { expiresIn: '7d' });
-          const orderUrl = frontendLink(`/profile?token=${autoLoginToken}`);
-          const mail = orderConfirmationEmail({ customerName: req.user.name, order: newOrder as any, orderUrl });
-          await sendEmail({
-            email: req.user.email,
-            subject: mail.subject,
-            message: mail.text,
-            html: mail.html
-          });
-          console.log(`Order confirmation email sent for order ${newOrder._id}`);
-        } else {
-          console.log('Skipping email send because user or user.email is missing.');
-        }
-      } catch (emailErr) {
-        console.error('Error sending confirmation email:', emailErr);
-      }
+      await sendConfirmationEmail(req, newOrder);
 
       res.status(200).json({
         success: true,
@@ -211,6 +259,14 @@ export const updateOrderStatus = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { orderStatus } = req.body;
+    if (!['processing', 'shipped', 'delivered', 'cancelled'].includes(orderStatus)) {
+      return res.status(400).json({ success: false, message: 'Invalid order status' });
+    }
+
+    // COD cash is collected on delivery, so a delivered COD order is paid.
+    if (orderStatus === 'delivered') {
+      await Order.updateOne({ _id: id, paymentMethod: 'cod' }, { paymentStatus: 'completed' });
+    }
 
     const order = await Order.findByIdAndUpdate(
       id,

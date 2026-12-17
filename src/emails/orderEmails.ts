@@ -11,7 +11,15 @@ export interface OrderEmailData {
   discount?: number;
   shippingFee?: number;
   total: number;
+  paymentMethod?: string;
+  paymentStatus?: string;
 }
+
+/** "Cash on Delivery (pending)" / "Razorpay (completed)". */
+export const paymentLabel = (order: OrderEmailData): string =>
+  `${order.paymentMethod === 'cod' ? 'Cash on Delivery' : 'Razorpay (online)'} (${order.paymentStatus || 'pending'})`;
+
+const isCod = (order: OrderEmailData) => order.paymentMethod === 'cod';
 
 const renderItemsTable = (items: OrderEmailData['items']): { html: string; text: string } => {
   const rows = items.map((item) => {
@@ -71,7 +79,8 @@ const renderTotals = (order: OrderEmailData): { html: string; text: string } => 
 const renderOrderMeta = (order: OrderEmailData, extraHtml = ''): string => `
   <div style="background-color: #fafafa; border: 1px solid #f4f4f5; border-radius: 8px; padding: 20px; margin-bottom: 30px; text-align: center;">
     <p style="margin: 0 0 10px 0; color: #3f3f46; font-size: 15px;"><strong>Order ID:</strong> <span style="color: #18181b;">${escapeHtml(order._id)}</span></p>
-    <p style="margin: 0; color: #3f3f46; font-size: 15px;"><strong>Order Date:</strong> <span style="color: #18181b;">${formatDate(order.createdAt)}</span></p>
+    <p style="margin: 0 0 10px 0; color: #3f3f46; font-size: 15px;"><strong>Order Date:</strong> <span style="color: #18181b;">${formatDate(order.createdAt)}</span></p>
+    <p style="margin: 0; color: #3f3f46; font-size: 15px;"><strong>Payment:</strong> <span style="color: #18181b;">${escapeHtml(paymentLabel(order))}</span></p>
     ${extraHtml}
   </div>`;
 
@@ -81,6 +90,9 @@ export const orderConfirmationEmail = (opts: { customerName: string; order: Orde
   const items = renderItemsTable(opts.order.items);
   const totals = renderTotals(opts.order);
   const contact = contactLine();
+  const codNote = isCod(opts.order)
+    ? `Please keep ${formatMoney(opts.order.total)} ready to pay in cash when your order is delivered.`
+    : '';
 
   const bodyHtml = `
     <h2 style="color: #18181b; font-size: 20px; margin-top: 0; margin-bottom: 20px;">Order Confirmation</h2>
@@ -92,7 +104,7 @@ export const orderConfirmationEmail = (opts: { customerName: string; order: Orde
     ${items.html}
     ${totals.html}
     <p style="color: #3f3f46; font-size: 15px; line-height: 1.6; margin-bottom: 30px;">
-      We will send you another email once your order has been shipped. ${contact.html}
+      ${codNote ? `<strong>${escapeHtml(codNote)}</strong><br><br>` : ''}We will send you another email once your order has been shipped. ${contact.html}
     </p>
     ${renderButton(opts.orderUrl, 'View Order Details')}`;
 
@@ -106,11 +118,13 @@ export const orderConfirmationEmail = (opts: { customerName: string; order: Orde
       '',
       `Order ID: ${String(opts.order._id)}`,
       `Order Date: ${formatDate(opts.order.createdAt)}`,
+      `Payment: ${paymentLabel(opts.order)}`,
       '',
       items.text,
       '',
       totals.text,
       '',
+      codNote,
       `We will send you another email once your order has been shipped. ${contact.text}`,
       '',
       `View your order: ${opts.orderUrl}`,
@@ -166,6 +180,7 @@ export const orderStatusEmail = (opts: { customerName: string; order: OrderEmail
       '',
       `Order ID: ${String(opts.order._id)}`,
       `Order Date: ${formatDate(opts.order.createdAt)}`,
+      `Payment: ${paymentLabel(opts.order)}`,
       `Current Status: ${opts.status}`,
       '',
       items.text,

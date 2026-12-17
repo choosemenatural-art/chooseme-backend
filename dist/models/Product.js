@@ -47,7 +47,6 @@ const productSchema = new mongoose_1.Schema({
     variants: [variantSchema],
     starRating: { type: Number, default: 0, min: 0, max: 5 },
     reviewsCount: { type: Number, default: 0 },
-    offerText: { type: String },
     keyFeatures: { type: String },
     images: [{ type: String }],
     status: { type: String, default: 'In Stock' },

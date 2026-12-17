@@ -19,7 +19,7 @@ export interface IOrder extends Document {
   discount: number;
   shippingFee: number;
   total: number;
-  paymentMethod: string;
+  paymentMethod: 'razorpay' | 'cod';
   paymentStatus: 'pending' | 'completed' | 'failed' | 'refunded';
   orderStatus: 'processing' | 'shipped' | 'delivered' | 'cancelled';
   razorpayOrderId?: string;
@@ -51,7 +51,7 @@ const OrderSchema: Schema = new Schema(
     discount: { type: Number, default: 0 },
     shippingFee: { type: Number, default: 0 },
     total: { type: Number, required: true },
-    paymentMethod: { type: String, required: true },
+    paymentMethod: { type: String, enum: ['razorpay', 'cod'], required: true },
     paymentStatus: {
       type: String,
       enum: ['pending', 'completed', 'failed', 'refunded'],

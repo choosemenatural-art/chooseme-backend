@@ -3,11 +3,13 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.updateOrderStatus = exports.getAllOrders = exports.getMyOrders = exports.verifyPayment = exports.createOrder = void 0;
+exports.updateOrderStatus = exports.getAllOrders = exports.getMyOrders = exports.verifyPayment = exports.createOrder = exports.placeCodOrder = void 0;
 const razorpay_1 = __importDefault(require("razorpay"));
 const crypto_1 = __importDefault(require("crypto"));
 const Order_1 = __importDefault(require("../models/Order"));
+const Product_1 = require("../models/Product");
 const sendEmail_1 = require("../utils/sendEmail");
+const emails_1 = require("../emails");
 const dotenv_1 = __importDefault(require("dotenv"));
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 dotenv_1.default.config();
@@ -15,35 +17,118 @@ const razorpayInstance = new razorpay_1.default({
     key_id: process.env.RAZORPAY_KEY_ID || 'dummy_key_id',
     key_secret: process.env.RAZORPAY_KEY_SECRET || 'dummy_key_secret',
 });
+const SHIPPING_FEE = 0;
+const isRazorpayConfigured = () => !!process.env.RAZORPAY_KEY_ID &&
+    !!process.env.RAZORPAY_KEY_SECRET &&
+    process.env.RAZORPAY_KEY_ID !== 'dummy_key_id';
+// Prices come from the database, never from the browser, so a customer can't change what they pay.
+const priceItems = async (rawItems) => {
+    if (!Array.isArray(rawItems) || rawItems.length === 0)
+        throw new Error('Your cart is empty.');
+    const items = [];
+    for (const raw of rawItems) {
+        const quantity = Math.floor(Number(raw?.quantity));
+        if (!raw?.product || !Number.isFinite(quantity) || quantity < 1)
+            throw new Error('Invalid cart item.');
+        const product = await Product_1.Product.findById(raw.product).lean();
+        if (!product)
+            throw new Error('A product in your cart is no longer available.');
+        const variant = product.variants?.find((v) => v.volume === raw.size) || product.variants?.[0];
+        if (!variant || !(variant.price > 0))
+            throw new Error(`${product.name} has no valid price.`);
+        items.push({ product: product._id, quantity, price: variant.price, size: variant.volume });
+    }
+    const subtotal = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+    return { items, subtotal, shippingFee: SHIPPING_FEE, total: subtotal + SHIPPING_FEE };
+};
+// Confirmation email failures are logged, never fail the order.
+const sendConfirmationEmail = async (req, order) => {
+    try {
+        if (!req.user?.email) {
+            console.log('Skipping email send because user or user.email is missing.');
+            return;
+        }
+        // NOTE: auto-login token in email links is removed in Phase 3 (security fixes).
+        const autoLoginToken = jsonwebtoken_1.default.sign({ id: req.user._id, role: req.user.role || 'customer' }, process.env.JWT_SECRET || 'secret', { expiresIn: '7d' });
+        const orderUrl = (0, emails_1.frontendLink)(`/profile?token=${autoLoginToken}`);
+        const mail = (0, emails_1.orderConfirmationEmail)({ customerName: req.user.name, order, orderUrl });
+        await (0, sendEmail_1.sendEmail)({ email: req.user.email, subject: mail.subject, message: mail.text, html: mail.html });
+        console.log(`Order confirmation email sent for order ${order._id}`);
+    }
+    catch (emailErr) {
+        console.error('Error sending confirmation email:', emailErr);
+    }
+};
+// Only the address fields the schema knows about, as strings.
+// Street is optional in the address form but required by the schema: fall back to the city.
+const pickAddress = (a) => ({
+    street: String(a?.street || a?.city || '').trim(),
+    city: String(a?.city ?? '').trim(),
+    state: String(a?.state ?? '').trim(),
+    zipCode: String(a?.zipCode ?? '').trim(),
+    country: String(a?.country ?? 'India').trim(),
+});
+// Cash on Delivery — saved straight away; paid when delivered.
+const placeCodOrder = async (req, res) => {
+    try {
+        const shippingAddress = pickAddress(req.body.shippingAddress);
+        if (Object.values(shippingAddress).some((v) => !v)) {
+            return res.status(400).json({ success: false, message: 'Please choose a complete shipping address (city, state, PIN code).' });
+        }
+        let priced;
+        try {
+            priced = await priceItems(req.body.items);
+        }
+        catch (e) {
+            return res.status(400).json({ success: false, message: e.message });
+        }
+        const newOrder = new Order_1.default({
+            user: req.user?._id,
+            items: priced.items,
+            shippingAddress,
+            subtotal: priced.subtotal,
+            discount: 0,
+            shippingFee: priced.shippingFee,
+            total: priced.total,
+            paymentMethod: 'cod',
+            paymentStatus: 'pending',
+            orderStatus: 'processing',
+        });
+        await newOrder.save();
+        await newOrder.populate('items.product', 'name images variants');
+        await sendConfirmationEmail(req, newOrder);
+        res.status(201).json({ success: true, message: 'Order placed with Cash on Delivery', data: newOrder });
+    }
+    catch (error) {
+        console.error('Error placing COD order:', error);
+        res.status(500).json({ success: false, message: error.message || 'Error placing order' });
+    }
+};
+exports.placeCodOrder = placeCodOrder;
 // Create Order — Only creates a Razorpay order, does NOT save to DB yet
 const createOrder = async (req, res) => {
     try {
-        const { total } = req.body;
-        let razorpayOrder;
-        let isMock = false;
-        // Razorpay requires minimum ₹1 (100 paise)
-        if (!process.env.RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY_ID === 'dummy_key_id' || total < 1) {
-            razorpayOrder = {
-                id: `mock_order_${Date.now()}`,
-                amount: Math.round(total * 100),
-                currency: 'INR'
-            };
-            isMock = true;
+        if (!isRazorpayConfigured()) {
+            console.error('Razorpay keys are missing: set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.');
+            return res.status(503).json({ success: false, message: 'Online payment is not available right now. Please try again later.' });
         }
-        else {
-            const options = {
-                amount: Math.round(total * 100),
-                currency: "INR",
-                receipt: `receipt_order_${Date.now()}`
-            };
-            razorpayOrder = await razorpayInstance.orders.create(options);
+        let priced;
+        try {
+            priced = await priceItems(req.body.items);
         }
+        catch (e) {
+            return res.status(400).json({ success: false, message: e.message });
+        }
+        const razorpayOrder = await razorpayInstance.orders.create({
+            amount: Math.round(priced.total * 100),
+            currency: "INR",
+            receipt: `receipt_order_${Date.now()}`
+        });
         // No DB save here — order saved only after payment verified
         res.status(200).json({
             success: true,
             data: {
                 razorpayOrder,
-                isMock,
                 key_id: process.env.RAZORPAY_KEY_ID // Return the key used to generate the order to prevent mismatch
             }
         });
@@ -57,132 +142,59 @@ exports.createOrder = createOrder;
 // Verify Payment — Saves order to DB only after payment is confirmed
 const verifyPayment = async (req, res) => {
     try {
-        const { razorpay_order_id, razorpay_payment_id, razorpay_signature, items, shippingAddress, subtotal, discount, shippingFee, total, } = req.body;
-        let paymentVerified = false;
-        if (razorpay_payment_id === 'mock_payment') {
-            paymentVerified = true;
+        const { razorpay_order_id, razorpay_payment_id, razorpay_signature, items: rawItems, shippingAddress, } = req.body;
+        if (!isRazorpayConfigured()) {
+            return res.status(503).json({ success: false, message: 'Online payment is not available right now.' });
         }
-        else {
-            const sign = razorpay_order_id + "|" + razorpay_payment_id;
-            const expectedSign = crypto_1.default
-                .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET || 'dummy_key_secret')
-                .update(sign.toString())
-                .digest("hex");
-            paymentVerified = razorpay_signature === expectedSign;
+        if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+            return res.status(400).json({ success: false, message: 'Missing payment details.' });
         }
+        // 1. The signature proves Razorpay really issued this payment for this order.
+        const expectedSign = crypto_1.default
+            .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+            .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+            .digest("hex");
+        const paymentVerified = typeof razorpay_signature === 'string' &&
+            razorpay_signature.length === expectedSign.length &&
+            crypto_1.default.timingSafeEqual(Buffer.from(razorpay_signature), Buffer.from(expectedSign));
         if (paymentVerified) {
-            // Payment confirmed — 
+            // 2. Don't save the same payment twice.
+            const existing = await Order_1.default.findOne({ razorpayOrderId: razorpay_order_id });
+            if (existing) {
+                return res.status(200).json({ success: true, message: "Order already placed", data: existing });
+            }
+            // 3. Re-price the cart from the database and check Razorpay received exactly that amount.
+            let priced;
+            try {
+                priced = await priceItems(rawItems);
+            }
+            catch (e) {
+                return res.status(400).json({ success: false, message: e.message });
+            }
+            const rzpOrder = await razorpayInstance.orders.fetch(razorpay_order_id);
+            if (Number(rzpOrder.amount) !== Math.round(priced.total * 100)) {
+                console.error(`Amount mismatch for ${razorpay_order_id}: paid ${rzpOrder.amount}, cart ${priced.total * 100}`);
+                return res.status(400).json({ success: false, message: 'Payment amount does not match your cart. Please contact support.' });
+            }
+            // Payment confirmed —
             const newOrder = new Order_1.default({
                 user: req.user?._id,
-                items,
+                items: priced.items,
                 shippingAddress,
-                subtotal,
-                discount,
-                shippingFee,
-                total,
+                subtotal: priced.subtotal,
+                discount: 0, // coupons removed; never trust a client-supplied discount
+                shippingFee: priced.shippingFee,
+                total: priced.total,
                 paymentMethod: 'razorpay',
                 paymentStatus: 'completed',
                 orderStatus: 'processing',
                 razorpayOrderId: razorpay_order_id,
                 razorpayPaymentId: razorpay_payment_id,
-                razorpaySignature: razorpay_payment_id === 'mock_payment' ? 'mock_signature' : razorpay_signature,
+                razorpaySignature: razorpay_signature,
             });
             await newOrder.save();
             await newOrder.populate('items.product', 'name images variants');
-            // Send Order Confirmation Email
-            try {
-                console.log('--- Order Confirmation Email Debug ---');
-                console.log('Is req.user present?', !!req.user);
-                console.log('What is req.user.email?', req.user?.email);
-                if (req.user && req.user.email) {
-                    console.log('Preparing to send order confirmation email to:', req.user.email);
-                    const autoLoginToken = jsonwebtoken_1.default.sign({ id: req.user._id, role: req.user.role || 'customer' }, process.env.JWT_SECRET || 'secret', { expiresIn: '7d' });
-                    const itemsHtml = newOrder.items.map((item) => {
-                        const product = item.product;
-                        return `
-              <tr>
-                <td style="padding: 15px 10px; border-bottom: 1px solid #d9e2dc;">
-                  <p style="margin: 0; font-weight: bold; color: #11231a; font-size: 15px;">${product?.name || 'Product'}</p>
-                  <p style="margin: 5px 0 0; color: #61756a; font-size: 13px;">Qty: ${item.quantity}</p>
-                </td>
-                <td style="padding: 15px 0; border-bottom: 1px solid #d9e2dc; text-align: right;">
-                  <p style="margin: 0; font-weight: bold; color: #11231a; font-size: 15px;">₹${item.price}</p>
-                </td>
-              </tr>
-            `;
-                    }).join('');
-                    const htmlMessage = `
-            <div style="font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #d9e2dc; border-radius: 10px; overflow: hidden; background-color: #ffffff;">
-              <div style="background-color: #11231a; padding: 30px; text-align: center;">
-                <h1 style="color: #ffffff; margin: 0; font-size: 24px; letter-spacing: 2px; text-transform: uppercase;">Chooseme</h1>
-              </div>
-              <div style="padding: 40px 30px;">
-                <h2 style="color: #11231a; font-size: 20px; margin-top: 0; margin-bottom: 20px;">Order Confirmation</h2>
-                <p style="color: #47594e; font-size: 16px; line-height: 1.6; margin-bottom: 20px;">
-                  Dear <strong>${req.user.name}</strong>,<br><br>
-                  Thank you for your purchase! Your order has been placed successfully and is now being processed.
-                </p>
-                <div style="background-color: #f5f8f6; border: 1px solid #e9efeb; border-radius: 8px; padding: 20px; margin-bottom: 30px; text-align: center;">
-                  <p style="margin: 0 0 10px 0; color: #34453b; font-size: 15px;"><strong>Order ID:</strong> <span style="color: #11231a;">${newOrder._id}</span></p>
-                  <p style="margin: 0 0 10px 0; color: #34453b; font-size: 15px;"><strong>Order Date:</strong> <span style="color: #11231a;">${String(newOrder.createdAt?.getDate() || new Date().getDate()).padStart(2, '0')}/${String((newOrder.createdAt?.getMonth() || new Date().getMonth()) + 1).padStart(2, '0')}/${newOrder.createdAt?.getFullYear() || new Date().getFullYear()}</span></p>
-                </div>
-
-                <h3 style="color: #11231a; font-size: 18px; margin-bottom: 15px; border-bottom: 2px solid #e9efeb; padding-bottom: 10px;">Order Details</h3>
-                <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
-                  <tbody>
-                    ${itemsHtml}
-                  </tbody>
-                </table>
-                
-                <div style="background-color: #f5f8f6; border-radius: 8px; padding: 20px; margin-bottom: 30px;">
-                  <table style="width: 100%; border-collapse: collapse;">
-                    <tr>
-                      <td style="padding-bottom: 10px; color: #61756a; font-size: 14px;">Subtotal:</td>
-                      <td style="padding-bottom: 10px; color: #11231a; font-weight: bold; font-size: 14px; text-align: right;">₹${newOrder.subtotal}</td>
-                    </tr>
-                    ${newOrder.discount > 0 ? `
-                    <tr>
-                      <td style="padding-bottom: 10px; color: #61756a; font-size: 14px;">Discount:</td>
-                      <td style="padding-bottom: 10px; color: #009a47; font-weight: bold; font-size: 14px; text-align: right;">-₹${newOrder.discount}</td>
-                    </tr>
-                    ` : ''}
-                    <tr>
-                      <td style="padding-bottom: 15px; color: #61756a; font-size: 14px;">Shipping:</td>
-                      <td style="padding-bottom: 15px; color: #11231a; font-weight: bold; font-size: 14px; text-align: right;">${newOrder.shippingFee > 0 ? `₹${newOrder.shippingFee}` : 'Free'}</td>
-                    </tr>
-                    <tr>
-                      <td style="padding-top: 15px; border-top: 1px solid #d9e2dc; color: #11231a; font-weight: bold; font-size: 16px;">Total:</td>
-                      <td style="padding-top: 15px; border-top: 1px solid #d9e2dc; color: #11231a; font-weight: bold; font-size: 18px; text-align: right;">₹${newOrder.total}</td>
-                    </tr>
-                  </table>
-                </div>
-
-                <p style="color: #47594e; font-size: 15px; line-height: 1.6; margin-bottom: 30px;">
-                  We will send you another email once your order has been shipped. If you have any questions, feel free to reply to this email.
-                </p>
-                <div style="text-align: center;">
-                  <a href="${process.env.FRONTEND_URL || 'https://heedy-frontend.vercel.app'}/profile?token=${autoLoginToken}" style="background-color: #11231a; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 6px; font-weight: bold; font-size: 14px; display: inline-block;">View Order Details</a>
-                </div>
-              </div>
-              <div style="background-color: #f5f8f6; padding: 20px; text-align: center; border-top: 1px solid #d9e2dc;">
-                <p style="color: #8a9d92; font-size: 13px; margin: 0;">© ${new Date().getFullYear()} Chooseme. All rights reserved.</p>
-              </div>
-            </div>
-          `;
-                    await (0, sendEmail_1.sendEmail)({
-                        email: req.user.email,
-                        subject: 'Order Confirmation - Chooseme',
-                        html: htmlMessage
-                    });
-                    console.log('Order confirmation email process completed without throwing errors.');
-                }
-                else {
-                    console.log('Skipping email send because user or user.email is missing.');
-                }
-            }
-            catch (emailErr) {
-                console.error('Error sending confirmation email:', emailErr);
-            }
+            await sendConfirmationEmail(req, newOrder);
             res.status(200).json({
                 success: true,
                 message: "Payment verified and order placed successfully",
@@ -233,6 +245,13 @@ const updateOrderStatus = async (req, res) => {
     try {
         const { id } = req.params;
         const { orderStatus } = req.body;
+        if (!['processing', 'shipped', 'delivered', 'cancelled'].includes(orderStatus)) {
+            return res.status(400).json({ success: false, message: 'Invalid order status' });
+        }
+        // COD cash is collected on delivery, so a delivered COD order is paid.
+        if (orderStatus === 'delivered') {
+            await Order_1.default.updateOne({ _id: id, paymentMethod: 'cod' }, { paymentStatus: 'completed' });
+        }
         const order = await Order_1.default.findByIdAndUpdate(id, { orderStatus }, { new: true }).populate('user', 'name email phone')
             .populate('items.product', 'name images variants');
         if (!order) {
@@ -243,109 +262,14 @@ const updateOrderStatus = async (req, res) => {
             const user = order.user;
             if (user && user.email) {
                 const autoLoginToken = jsonwebtoken_1.default.sign({ id: user._id, role: user.role || 'customer' }, process.env.JWT_SECRET || 'secret', { expiresIn: '7d' });
-                let statusColor = '#009a47'; // default blue
-                let statusMessage = "There is an update regarding your recent order.";
-                let subject = `Order Status Update - Chooseme`;
-                if (orderStatus === 'processing') {
-                    statusColor = '#f59e0b'; // orange
-                    statusMessage = "Your order has been placed successfully and is now being processed.";
-                    subject = `Order Placed - Chooseme`;
-                }
-                else if (orderStatus === 'shipped') {
-                    statusColor = '#009a47'; // blue
-                    statusMessage = "Great news! Your order has been shipped and is on its way to you.";
-                    subject = `Order Shipped - Chooseme`;
-                }
-                else if (orderStatus === 'delivered') {
-                    statusColor = '#009a47'; // green
-                    statusMessage = "Your order has been delivered successfully. We hope you enjoy your purchase!";
-                    subject = `Order Delivered - Chooseme`;
-                }
-                else if (orderStatus === 'cancelled') {
-                    statusColor = '#ef4444'; // red
-                    statusMessage = "Your order has been cancelled. If you have been charged, a refund will be initiated shortly.";
-                    subject = `Order Cancelled - Chooseme`;
-                }
-                const itemsHtml = order.items.map((item) => {
-                    const product = item.product;
-                    return `
-            <tr>
-              <td style="padding: 15px 10px; border-bottom: 1px solid #d9e2dc;">
-                <p style="margin: 0; font-weight: bold; color: #11231a; font-size: 15px;">${product?.name || 'Product'}</p>
-                <p style="margin: 5px 0 0; color: #61756a; font-size: 13px;">Qty: ${item.quantity}</p>
-              </td>
-              <td style="padding: 15px 0; border-bottom: 1px solid #d9e2dc; text-align: right;">
-                <p style="margin: 0; font-weight: bold; color: #11231a; font-size: 15px;">₹${item.price}</p>
-              </td>
-            </tr>
-          `;
-                }).join('');
-                const htmlMessage = `
-            <div style="font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #d9e2dc; border-radius: 10px; overflow: hidden; background-color: #ffffff;">
-              <div style="background-color: #11231a; padding: 30px; text-align: center;">
-                <h1 style="color: #ffffff; margin: 0; font-size: 24px; letter-spacing: 2px; text-transform: uppercase;">Chooseme</h1>
-              </div>
-              <div style="padding: 40px 30px;">
-                <h2 style="color: #11231a; font-size: 20px; margin-top: 0; margin-bottom: 20px;">Order Status Update</h2>
-                <p style="color: #47594e; font-size: 16px; line-height: 1.6; margin-bottom: 20px;">
-                  Dear <strong>${user.name}</strong>,<br><br>
-                  ${statusMessage}
-                </p>
-                <div style="background-color: #f5f8f6; border: 1px solid #e9efeb; border-radius: 8px; padding: 20px; margin-bottom: 30px; text-align: center;">
-                  <p style="margin: 0 0 10px 0; color: #34453b; font-size: 15px;"><strong>Order ID:</strong> <span style="color: #11231a;">${order._id}</span></p>
-                  <p style="margin: 0 0 10px 0; color: #34453b; font-size: 15px;"><strong>Order Date:</strong> <span style="color: #11231a;">${String(new Date(order.createdAt).getDate()).padStart(2, '0')}/${String(new Date(order.createdAt).getMonth() + 1).padStart(2, '0')}/${new Date(order.createdAt).getFullYear()}</span></p>
-                  <p style="margin: 0; color: #34453b; font-size: 15px;">Current Status:</p>
-                  <div style="display: inline-block; background-color: ${statusColor}15; color: ${statusColor}; padding: 8px 16px; border-radius: 20px; font-weight: bold; font-size: 16px; text-transform: uppercase; margin-top: 10px; border: 1px solid ${statusColor}40;">
-                    ${orderStatus}
-                  </div>
-                </div>
-
-                <h3 style="color: #11231a; font-size: 18px; margin-bottom: 15px; border-bottom: 2px solid #e9efeb; padding-bottom: 10px;">Order Details</h3>
-                <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
-                  <tbody>
-                    ${itemsHtml}
-                  </tbody>
-                </table>
-                
-                <div style="background-color: #f5f8f6; border-radius: 8px; padding: 20px; margin-bottom: 30px;">
-                  <table style="width: 100%; border-collapse: collapse;">
-                    <tr>
-                      <td style="padding-bottom: 10px; color: #61756a; font-size: 14px;">Subtotal:</td>
-                      <td style="padding-bottom: 10px; color: #11231a; font-weight: bold; font-size: 14px; text-align: right;">₹${order.subtotal}</td>
-                    </tr>
-                    ${order.discount > 0 ? `
-                    <tr>
-                      <td style="padding-bottom: 10px; color: #61756a; font-size: 14px;">Discount:</td>
-                      <td style="padding-bottom: 10px; color: #009a47; font-weight: bold; font-size: 14px; text-align: right;">-₹${order.discount}</td>
-                    </tr>
-                    ` : ''}
-                    <tr>
-                      <td style="padding-bottom: 15px; color: #61756a; font-size: 14px;">Shipping:</td>
-                      <td style="padding-bottom: 15px; color: #11231a; font-weight: bold; font-size: 14px; text-align: right;">${order.shippingFee > 0 ? `₹${order.shippingFee}` : 'Free'}</td>
-                    </tr>
-                    <tr>
-                      <td style="padding-top: 15px; border-top: 1px solid #d9e2dc; color: #11231a; font-weight: bold; font-size: 16px;">Total:</td>
-                      <td style="padding-top: 15px; border-top: 1px solid #d9e2dc; color: #11231a; font-weight: bold; font-size: 18px; text-align: right;">₹${order.total}</td>
-                    </tr>
-                  </table>
-                </div>
-
-                <p style="color: #47594e; font-size: 15px; line-height: 1.6; margin-bottom: 30px;">
-                  Thank you for shopping with Chooseme. If you have any questions, feel free to reply to this email.
-                </p>
-                <div style="text-align: center;">
-                  <a href="${process.env.FRONTEND_URL || 'https://heedy-frontend.vercel.app'}/profile?token=${autoLoginToken}" style="background-color: #11231a; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 6px; font-weight: bold; font-size: 14px; display: inline-block;">View Order History</a>
-                </div>
-              </div>
-              <div style="background-color: #f5f8f6; padding: 20px; text-align: center; border-top: 1px solid #d9e2dc;">
-                <p style="color: #8a9d92; font-size: 13px; margin: 0;">© ${new Date().getFullYear()} Chooseme Luxury. All rights reserved.</p>
-              </div>
-            </div>
-        `;
+                // NOTE: auto-login token in email links is removed in Phase 3 (security fixes).
+                const orderUrl = (0, emails_1.frontendLink)(`/profile?token=${autoLoginToken}`);
+                const mail = (0, emails_1.orderStatusEmail)({ customerName: user.name, order: order, status: orderStatus, orderUrl });
                 await (0, sendEmail_1.sendEmail)({
                     email: user.email,
-                    subject: subject,
-                    html: htmlMessage
+                    subject: mail.subject,
+                    message: mail.text,
+                    html: mail.html
                 });
             }
             else {

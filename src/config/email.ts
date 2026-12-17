@@ -16,11 +16,14 @@ export const EMAIL_CONFIG = {
   /** Sender address on a domain verified in Resend, e.g. no-reply@mail.<your-domain>. */
   fromAddress: read('EMAIL_FROM_ADDRESS'),
   /** Display name shown in the inbox. Defaults to APP_NAME. */
-  fromName: read('EMAIL_FROM_NAME') || read('APP_NAME'),
+  fromName: read('EMAIL_FROM_NAME') || read('APP_NAME') || 'Choose me natural soap',
   /** Optional address that receives customer replies. */
   replyTo: read('EMAIL_REPLY_TO'),
   /** Business / brand name used in subjects, headers and footers. */
-  appName: read('APP_NAME'),
+  appName: read('APP_NAME') || 'Choose me natural soap',
+  /** Postal address and phone printed in every email footer. */
+  businessAddress: '13/208 A, Moochikkal, Near Mundakkulam Auditorium, Malappuram, 673638',
+  businessPhone: '+91 95673 64459',
   /** Public storefront URL used for links in emails (no trailing slash). */
   frontendUrl: read('FRONTEND_URL').replace(/\/+$/, ''),
   /** Optional brand colour for email headers and buttons (hex). */

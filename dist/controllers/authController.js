@@ -52,13 +52,13 @@ exports.loginAdmin = (0, asyncHandler_1.asyncHandler)(async (req, res) => {
 });
 // Helper to quickly create a test admin user (Can be removed later)
 exports.createTestAdmin = (0, asyncHandler_1.asyncHandler)(async (req, res) => {
-    const userExists = await User_1.User.findOne({ email: 'admin@heedy.com' });
+    const userExists = await User_1.User.findOne({ email: 'admin@chooseme.com' });
     if (userExists) {
         return (0, responseHandler_1.errorResponse)(res, 400, 'Admin already exists');
     }
     const admin = await User_1.User.create({
         name: 'System Admin',
-        email: 'admin@heedy.com',
+        email: 'admin@chooseme.com',
         password: 'password123',
         role: 'superadmin'
     });
@@ -68,6 +68,7 @@ exports.createTestAdmin = (0, asyncHandler_1.asyncHandler)(async (req, res) => {
     });
 });
 const sendEmail_1 = require("../utils/sendEmail");
+const emails_1 = require("../emails");
 exports.registerCustomer = (0, asyncHandler_1.asyncHandler)(async (req, res) => {
     const { name, email, password, phone, addresses } = req.body;
     if (!name || !email || !password) {
@@ -106,11 +107,12 @@ exports.registerCustomer = (0, asyncHandler_1.asyncHandler)(async (req, res) => 
         await user.save();
     }
     // Send OTP email
-    const message = `Your email verification code is: ${otp}\n\nIt expires in 10 minutes.`;
+    const otpMail = (0, emails_1.otpEmail)({ otp, expiresInMinutes: 10, variant: 'initial' });
     await (0, sendEmail_1.sendEmail)({
         email: user.email,
-        subject: 'Chooseme - Verify your email',
-        message
+        subject: otpMail.subject,
+        message: otpMail.text,
+        html: otpMail.html
     });
     (0, responseHandler_1.successResponse)(res, 201, 'OTP sent to your email. Please verify to complete registration.', {
         email: user.email,
@@ -174,11 +176,12 @@ exports.resendOtp = (0, asyncHandler_1.asyncHandler)(async (req, res) => {
     user.otpExpires = otpExpires;
     await user.save();
     // Send OTP email
-    const message = `Your new email verification code is: ${otp}\n\nIt expires in 10 minutes.`;
+    const otpMail = (0, emails_1.otpEmail)({ otp, expiresInMinutes: 10, variant: 'resend' });
     await (0, sendEmail_1.sendEmail)({
         email: user.email,
-        subject: 'Chooseme Luxury - Verify your email',
-        message
+        subject: otpMail.subject,
+        message: otpMail.text,
+        html: otpMail.html
     });
     (0, responseHandler_1.successResponse)(res, 200, 'A new OTP has been sent to your email', null);
 });

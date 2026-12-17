@@ -9,6 +9,7 @@ const helmet_1 = __importDefault(require("helmet"));
 const morgan_1 = __importDefault(require("morgan"));
 const cookie_parser_1 = __importDefault(require("cookie-parser"));
 const env_1 = require("./config/env");
+const cors_2 = require("./config/cors");
 const routes_1 = __importDefault(require("./routes"));
 const errorHandler_1 = require("./middlewares/errorHandler");
 const notFoundHandler_1 = require("./middlewares/notFoundHandler");
@@ -33,28 +34,10 @@ app.use((0, helmet_1.default)({
         preload: true,
     },
 }));
-// CORS configuration
-const allowedOrigins = process.env.CORS_ORIGIN
-    ?.split(",")
-    .map(o => o.trim()) || [];
-const corsConfig = {
-    origin: function (origin, callback) {
-        // Allow requests with no origin (mobile apps, Postman, etc.)
-        if (!origin)
-            return callback(null, true);
-        if (allowedOrigins.includes(origin)) {
-            callback(null, true);
-        }
-        else {
-            logger_1.default.warn(`CORS blocked request from origin: ${origin}`);
-            callback(new Error("Not allowed by CORS"));
-        }
-    },
-    credentials: true,
-    optionsSuccessStatus: 200,
-};
-app.use((0, cors_1.default)(corsConfig));
-app.options("*", (0, cors_1.default)(corsConfig));
+// CORS (allowed origins: src/config/cors.ts + CORS_ORIGIN env). Registered
+// before the rate limiter so preflights are answered even when throttled.
+app.use((0, cors_1.default)(cors_2.corsOptions));
+app.options('*', (0, cors_1.default)(cors_2.corsOptions));
 // Body parsers with size limits
 app.use(express_1.default.json({ limit: '50mb' }));
 app.use(express_1.default.urlencoded({ extended: true, limit: '50mb' }));

@@ -55,7 +55,7 @@ const OrderSchema = new mongoose_1.Schema({
     discount: { type: Number, default: 0 },
     shippingFee: { type: Number, default: 0 },
     total: { type: Number, required: true },
-    paymentMethod: { type: String, required: true },
+    paymentMethod: { type: String, enum: ['razorpay', 'cod'], required: true },
     paymentStatus: {
         type: String,
         enum: ['pending', 'completed', 'failed', 'refunded'],

@@ -1,11 +1,12 @@
 import express from 'express';
-import { createOrder, verifyPayment, getMyOrders, getAllOrders, updateOrderStatus } from '../controllers/paymentController';
+import { createOrder, verifyPayment, placeCodOrder, getMyOrders, getAllOrders, updateOrderStatus } from '../controllers/paymentController';
 import { protect, authorize } from '../middlewares/authMiddleware';
 
 const router = express.Router();
 
 router.post('/create-order', protect, createOrder);
 router.post('/verify', protect, verifyPayment);
+router.post('/cod', protect, placeCodOrder);
 router.get('/myorders', protect, getMyOrders);
 
 // Admin routes

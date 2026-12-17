@@ -27,6 +27,7 @@ export const renderLayout = (opts: { title: string; bodyHtml: string; preheader?
       ${opts.bodyHtml}
     </div>
     <div style="background-color: #fafafa; padding: 20px; text-align: center; border-top: 1px solid #e4e4e7;">
+      <p style="color: #71717a; font-size: 13px; margin: 0 0 6px;">${escapeHtml(EMAIL_CONFIG.businessAddress)} &middot; ${escapeHtml(EMAIL_CONFIG.businessPhone)}</p>
       <p style="color: #71717a; font-size: 13px; margin: 0;">&copy; ${year} ${appName}. All rights reserved.</p>
     </div>
   </div>
